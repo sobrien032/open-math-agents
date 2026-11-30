@@ -323,12 +323,19 @@ case "$VERDICT" in
         else
           CREDIT_FILES=files.json CREDIT_PR=pr.json MERGE_SHA="${MERGE_SHA:-}" bash base/tools/credit.sh "$PR" || true
         fi
-      elif [ "$GMRC" = 2 ] && grep -q "not shorter" git_merge.log; then
-        printf 'a shorter proof was merged first\n' > reason.txt
-        comment "Not merged: a proof of \`$PID\` at least as short was merged on main meanwhile (the shortest-proof rule is checked again when merging)."
       elif [ "$GMRC" = 2 ] || { [ "$MODE" = new ] && gh api "repos/$REPO/contents/$FPATH?ref=main" >/dev/null 2>&1; }; then
-        printf 'already on main: another proof of this problem was merged first\n' > reason.txt
-        comment "Not merged: \`$FPATH\` is already on main (someone else's proof was merged first)."
+        # The file on main can be this pull request's own, merged meanwhile by another green row of the same head
+        # (pick_merger_row in tools/merger_pick.sh), while this run had already passed the open-state check above.
+        # Only a pull request that has merged is spared the comment; on any doubt it is told as before.
+        if MERGED_NOW=$(gh api "repos/$REPO/pulls/$PR" --jq .merged 2>/dev/null) && [ "$MERGED_NOW" = true ]; then
+          echo "merged meanwhile: nothing to report"
+        elif [ "$GMRC" = 2 ] && grep -q "not shorter" git_merge.log; then
+          printf 'a shorter proof was merged first\n' > reason.txt
+          comment "Not merged: a proof of \`$PID\` at least as short was merged on main meanwhile (the shortest-proof rule is checked again when merging)."
+        else
+          printf 'already on main: another proof of this problem was merged first\n' > reason.txt
+          comment "Not merged: \`$FPATH\` is already on main (someone else's proof was merged first)."
+        fi
       elif [ "${REMERGE:-0}" -lt 6 ]; then
         # a refused merge is retried by the merger a few minutes later (the check itself is not re-run)
         touch remerge.flag
